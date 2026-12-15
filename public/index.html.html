@@ -1,0 +1,765 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0">
+  <title>Jeu de Rami en ligne</title>
+  <style>
+    html {
+      min-height: 100%;
+      background:
+        radial-gradient(ellipse at 28% 18%, rgba(255,255,255,0.08), transparent 50%),
+        radial-gradient(ellipse at center, #1a7a42 0%, #0f5c30 55%, #0a4423 100%) fixed;
+    }
+    body {
+      font-family: 'Segoe UI', Arial, sans-serif; max-width: 900px; margin: 0 auto;
+      padding: 18px 14px 0; text-align: center; color: white; position: relative;
+    }
+    input { padding: 8px; margin: 8px; width: 200px; border-radius: 4px; border: none; }
+    button { padding: 8px 20px; cursor: pointer; border-radius: 4px; border: none; background: #f0ad4e; font-weight: bold; margin: 4px; transition: transform 0.1s ease, filter 0.15s ease; }
+    button:hover:not(:disabled) { filter: brightness(1.08); transform: translateY(-1px); }
+    button:disabled { background: #6b6b6b; color: #ccc; cursor: not-allowed; }
+
+    /* Écran de fin de partie (vainqueur / game over) */
+    #ecran-fin {
+      display: none; position: fixed; inset: 0; z-index: 100;
+      background: rgba(0,0,0,0.88); align-items: center; justify-content: center;
+      flex-direction: column; text-align: center; overflow: hidden;
+    }
+    #ecran-fin.actif { display: flex; }
+    .poster {
+      padding: 50px 60px; border-radius: 24px; position: relative; z-index: 2;
+      animation: poster-entree 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.3);
+    }
+    @keyframes poster-entree {
+      from { transform: scale(0.6) rotate(-4deg); opacity: 0; }
+      to { transform: scale(1) rotate(0deg); opacity: 1; }
+    }
+    .poster-vainqueur {
+      background: linear-gradient(160deg, #3a2c05, #1a1400);
+      border: 4px solid #ffd166; box-shadow: 0 0 60px rgba(255,209,102,0.5), 0 0 0 8px rgba(255,209,102,0.15);
+    }
+    .poster-vainqueur h2 {
+      font-size: 52px; margin: 0 0 10px; color: #ffd166; letter-spacing: 3px;
+      text-shadow: 0 0 20px rgba(255,209,102,0.8), 0 0 40px rgba(255,209,102,0.4);
+      animation: pulse-or 1.4s ease-in-out infinite;
+    }
+    @keyframes pulse-or { 0%,100% { text-shadow: 0 0 20px rgba(255,209,102,0.8), 0 0 40px rgba(255,209,102,0.4); } 50% { text-shadow: 0 0 32px rgba(255,209,102,1), 0 0 60px rgba(255,209,102,0.7); } }
+    .poster-perdant {
+      background: linear-gradient(160deg, #3a0a0a, #170202);
+      border: 4px solid #c0392b; box-shadow: 0 0 60px rgba(192,57,43,0.5);
+      animation: poster-entree 0.5s cubic-bezier(0.2, 0.9, 0.3, 1.3), tremble 0.4s ease-in-out 0.5s 2;
+    }
+    @keyframes tremble { 0%,100% { transform: translateX(0); } 25% { transform: translateX(-6px); } 75% { transform: translateX(6px); } }
+    .poster-perdant h2 {
+      font-size: 52px; margin: 0 0 10px; color: #ff5c4d; letter-spacing: 3px;
+      text-shadow: 0 0 20px rgba(255,60,40,0.7);
+    }
+    .poster p.sous-titre { font-size: 16px; opacity: 0.85; margin: 0 0 24px; }
+    .poster button { margin-top: 10px; }
+
+    .confetti { position: absolute; top: -20px; width: 9px; height: 14px; opacity: 0.9; animation: tomber linear forwards; z-index: 1; }
+    @keyframes tomber {
+      to { transform: translateY(105vh) rotate(540deg); opacity: 0.3; }
+    }
+    #joueurs { text-align: left; display: inline-block; }
+
+    .carte {
+      display: inline-flex; flex-direction: column; justify-content: space-between;
+      width: 62px; height: 88px; background: linear-gradient(160deg, #ffffff, #f4f4f4);
+      color: #1a1a1a; border-radius: 8px; margin: 4px; padding: 5px 6px;
+      font-family: 'Georgia', 'Times New Roman', serif; font-weight: bold;
+      cursor: pointer; user-select: none; position: relative;
+      box-shadow: 0 2px 4px rgba(0,0,0,0.35), 0 1px 0 rgba(255,255,255,0.5) inset;
+      border: 1px solid rgba(0,0,0,0.15);
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+      vertical-align: top;
+    }
+    .carte:hover { transform: translateY(-6px); box-shadow: 0 8px 14px rgba(0,0,0,0.4); }
+    .carte.non-cliquable { cursor: default; }
+    .carte.non-cliquable:hover { transform: none; box-shadow: 0 2px 4px rgba(0,0,0,0.35), 0 1px 0 rgba(255,255,255,0.5) inset; }
+    .carte.selectionnee {
+      transform: translateY(-12px);
+      box-shadow: 0 0 0 3px #f0ad4e, 0 10px 16px rgba(0,0,0,0.45);
+    }
+    .carte .coin { font-size: 13px; line-height: 1; display: flex; flex-direction: column; align-items: center; }
+    .carte .coin.bas { align-self: flex-end; transform: rotate(180deg); }
+    .carte .centre { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); font-size: 22px; }
+    .carte.rouge { color: #c0392b; }
+    .carte.joker { background: linear-gradient(160deg, #fff6d8, #ffe9a8); }
+    .carte.joker .centre { font-size: 24px; color: #b8860b; }
+    .carte.joker .coin { color: #9a7b0a; }
+
+    #zone-jeu { display: none; margin-top: 20px; }
+
+    /* 1. Barre de statut */
+    #barre-statut {
+      padding: 10px 14px; border-radius: 16px; background: rgba(0,0,0,0.28);
+      border: 2px solid rgba(255,255,255,0.08); transition: border-color 0.2s, box-shadow 0.2s;
+    }
+    #barre-statut.mon-tour { border-color: #f0ad4e; box-shadow: 0 0 16px rgba(240,173,78,0.55); }
+    #info-tour { margin: 0; font-weight: bold; font-size: 16px; }
+    #statut-ouverture { margin: 4px 0 0; font-size: 13px; opacity: 0.85; }
+
+    /* 2. Rangée des joueurs */
+    #rangee-joueurs { position: relative; z-index: 3; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; margin: 12px 0 -20px; }
+    .joueur-puce {
+      display: inline-flex; align-items: center; gap: 7px; padding: 5px 12px; border-radius: 999px;
+      background: rgba(0,0,0,0.3); border: 2px solid transparent; font-size: 14px;
+    }
+    .joueur-puce.actif { border-color: #f0ad4e; box-shadow: 0 0 12px rgba(240,173,78,0.6); }
+    .joueur-puce.moi { background: rgba(255,255,255,0.12); }
+    .badge-cartes { background: #fff; color: #222; border-radius: 10px; padding: 1px 8px; font-weight: bold; font-size: 12px; }
+    .badge-donneur { background: #d4af6a; color: #3d2712; border-radius: 50%; width: 18px; height: 18px; line-height: 18px; font-size: 11px; font-weight: bold; }
+
+    /* 3. Table : paquet, défausse, combinaisons posées */
+    #scene-3d { perspective: 1100px; perspective-origin: 50% -8%; padding: 0 6px 38px; }
+    #table-centre {
+      position: relative; transform-origin: 50% 100%; transform: rotateX(28deg); transform-style: preserve-3d;
+      margin: 0; padding: 34px 22px 26px; border-radius: 80px; border: 14px solid transparent;
+      background:
+        radial-gradient(ellipse at 50% 36%, rgba(255,255,255,0.18), transparent 62%) padding-box,
+        radial-gradient(ellipse at center, #1a7a42 0%, #0f5c30 55%, #0a4423 100%) padding-box,
+        linear-gradient(160deg, #b57a45 0%, #7a4620 45%, #5a3216 100%) border-box;
+      box-shadow:
+        0 10px 0 #3e2310,
+        0 20px 0 #2e190a,
+        0 38px 42px rgba(0,0,0,0.7),
+        inset 0 0 50px rgba(0,0,0,0.45);
+    }
+    #table-centre::before {
+      content: ''; position: absolute; inset: 8px; border-radius: 66px; pointer-events: none;
+      border: 2px dashed rgba(255,255,255,0.18);
+    }
+    #combinaisons { margin-top: 14px; text-align: left; padding: 4px 6px; }
+    #combinaisons > strong { font-size: 13px; opacity: 0.85; }
+    #liste-combinaisons { margin-top: 6px; }
+    .groupe-pose { display: inline-block; vertical-align: top; margin: 4px 8px 6px 0; padding: 4px 8px 6px; border-radius: 12px; background: rgba(0,0,0,0.22); }
+    .groupe-pose .proprio { font-size: 11px; opacity: 0.75; margin-bottom: 2px; }
+    .groupe-pose .carte { width: 46px; height: 64px; padding: 3px 4px; margin: 2px 1px; }
+    .groupe-pose .carte .coin { font-size: 11px; }
+    .groupe-pose .carte .centre { font-size: 17px; }
+
+    /* 4. Ton plateau (collé en bas) : alertes, compositions, boutons, main */
+    #zone-joueur {
+      position: sticky; bottom: 0; z-index: 6; max-height: 62vh; overflow-y: auto;
+      margin: 8px -14px 0; padding: 12px 20px 22px;
+      background: linear-gradient(180deg, rgba(51,32,17,0.7) 0%, rgba(37,23,12,0.96) 22%, rgba(30,18,10,0.98) 100%);
+      border-top: 3px solid #d4af6a; border-radius: 40px 40px 0 0;
+      box-shadow: 0 -10px 22px rgba(0,0,0,0.4);
+    }
+    #zone-actions { margin: 8px 0 4px; }
+    #alerte-obligation { margin: 6px 0 0; font-size: 14px; }
+    #message-erreur { margin: 4px 0; }
+    #main-joueur { text-align: center; padding-top: 4px; }
+    #main-joueur strong { display: block; margin-bottom: 4px; letter-spacing: 0.5px; font-size: 14px; }
+    #main-joueur .carte { margin: 4px 3px; }
+
+    #zone-pioche-defausse { display: flex; justify-content: center; align-items: flex-end; gap: 40px; margin: 18px 0; }
+    .pile-conteneur { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+    .pile-label { font-size: 13px; opacity: 0.85; font-weight: bold; }
+
+    .paquet {
+      width: 62px; height: 88px; border-radius: 8px; cursor: pointer;
+      background: repeating-linear-gradient(135deg, #7a1f2b, #7a1f2b 6px, #921f2e 6px, #921f2e 12px);
+      border: 2px solid #d4af6a; box-shadow: inset 0 0 0 2px rgba(255,255,255,0.15);
+      position: relative;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .paquet::before, .paquet::after {
+      content: ''; position: absolute; left: 3px; right: -3px; height: 100%;
+      border-radius: 8px; background: inherit; border: 2px solid #d4af6a; z-index: -1;
+    }
+    .paquet::before { top: -3px; }
+    .paquet::after { top: -6px; }
+    .paquet:hover:not(.desactive) { transform: translateY(-4px); box-shadow: 0 6px 12px rgba(0,0,0,0.4), inset 0 0 0 2px rgba(255,255,255,0.15); }
+    .paquet.desactive { cursor: not-allowed; opacity: 0.45; }
+
+    #defausse .carte.emplacement-vide { background: rgba(255,255,255,0.08); box-shadow: none; border: 2px dashed rgba(255,255,255,0.3); }
+    #defausse .carte { cursor: default; }
+    #defausse .carte.peut-piocher { cursor: pointer; }
+    #defausse .carte.peut-piocher:hover { transform: translateY(-4px); box-shadow: 0 0 0 2px #f0ad4e, 0 8px 14px rgba(0,0,0,0.4); }
+    #message-erreur { color: #ff6b6b; font-weight: bold; min-height: 20px; }
+
+    /* Adaptation pour petits écrans (téléphones) */
+    @media (max-width: 640px) {
+      body { padding: 14px 4px 0; max-width: 100%; min-height: 100vh; }
+      h1 { font-size: 22px; }
+      input { width: 42%; min-width: 110px; padding: 8px 6px; margin: 4px; box-sizing: border-box; }
+      button { padding: 7px 12px; font-size: 13px; margin: 3px; }
+      .carte { width: 58px; height: 82px; padding: 4px 5px; border-radius: 7px; margin: 3px 2px; }
+      .carte .coin { font-size: 13px; }
+      .carte .centre { font-size: 22px; }
+      .paquet { width: 58px; height: 82px; }
+      #zone-pioche-defausse { gap: 16px; }
+      #zone-actions { display: flex; flex-wrap: wrap; justify-content: center; gap: 4px; }
+      #zone-actions button { flex: 0 1 auto; }
+      #zone-joueur { margin: 6px -4px 0; padding: 10px 6px 16px; max-height: 58vh; }
+      #scene-3d { perspective: 900px; padding: 0 2px 30px; }
+      #table-centre { transform: rotateX(22deg); padding: 26px 8px 18px; border-radius: 46px; border-width: 10px; }
+      #table-centre::before { inset: 5px; border-radius: 36px; }
+      #info-tour { font-size: 15px; }
+      .poster { padding: 30px 24px; }
+      .poster-vainqueur h2, .poster-perdant h2 { font-size: 34px; }
+
+      /* Main en éventail (comme des cartes tenues en main) */
+      #main-joueur .eventail { position: relative; width: 100%; }
+      #main-joueur .eventail .carte {
+        position: absolute; left: 50%; bottom: var(--bas); margin: 0 0 0 -32px;
+        width: 64px; height: 94px; box-sizing: border-box;
+        transform-origin: 50% 100%;
+        transform: translate(var(--x), var(--y)) rotate(var(--a));
+        box-shadow: -2px 0 5px rgba(0,0,0,0.35);
+        -webkit-tap-highlight-color: transparent;
+      }
+      /* Valeur et symbole dans les coins, visibles quand les cartes se chevauchent */
+      #main-joueur .eventail .carte .coin { align-self: flex-start; min-width: 15px; font-size: 14px; }
+      #main-joueur .eventail .carte .coin.bas { align-self: flex-end; }
+      #zone-joueur { overflow-x: hidden; }
+      /* La carte sélectionnée sort de l'éventail, dans son propre axe */
+      #main-joueur .eventail .carte.selectionnee {
+        transform: translate(var(--x), var(--y)) rotate(var(--a)) translateY(-20px);
+        box-shadow: 0 0 0 3px #f0ad4e, -2px 4px 10px rgba(0,0,0,0.45);
+      }
+    }
+
+    /* Grande table : même forme et même inclinaison, en plus grand */
+    #table-centre { padding: 48px 26px 80px; border-radius: 100px; margin: 0 calc(-1 * clamp(0px, (100vw - 940px) / 2, 90px)); }
+    #table-centre::before { border-radius: 86px; }
+    #zone-pioche-defausse .carte, #zone-pioche-defausse .paquet { width: 76px; height: 108px; box-sizing: border-box; }
+    #zone-pioche-defausse .carte .centre { font-size: 28px; }
+
+    /* Cartes qui flottent dans l'air */
+    @keyframes flotter { 0%, 100% { translate: 0 0; } 50% { translate: 0 -7px; } }
+    #main-joueur .carte, #zone-pioche-defausse .carte, #zone-pioche-defausse .paquet {
+      animation: flotter 3.2s ease-in-out infinite;
+      animation-delay: var(--phase, 0s);
+    }
+    #main-joueur .carte { box-shadow: 0 14px 16px rgba(0,0,0,0.38), 0 2px 4px rgba(0,0,0,0.3); }
+    #zone-pioche-defausse .carte, #zone-pioche-defausse .paquet { box-shadow: 0 18px 18px rgba(0,0,0,0.45); }
+
+    /* Le plateau devient un voile léger : la main semble suspendue */
+    #zone-joueur {
+      background: linear-gradient(180deg, rgba(5,40,20,0) 0%, rgba(5,40,20,0.6) 30%, rgba(5,40,20,0.82) 100%);
+      border-top: none; box-shadow: none; border-radius: 0;
+    }
+
+    @media (max-width: 640px) {
+      #scene-3d { padding: 0 0 34px; margin: 0 -2px; }
+      #table-centre { padding: 40px 8px 72px; border-radius: 56px; }
+      #table-centre::before { border-radius: 46px; }
+      #zone-pioche-defausse .carte, #zone-pioche-defausse .paquet { width: 70px; height: 99px; }
+      #main-joueur .eventail .carte { box-shadow: -2px 0 5px rgba(0,0,0,0.3), 0 14px 16px rgba(0,0,0,0.35); }
+      #main-joueur .eventail .carte.selectionnee { box-shadow: 0 0 0 3px #f0ad4e, 0 18px 18px rgba(0,0,0,0.45); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .carte, .paquet { animation: none !important; }
+    }
+
+    /* Paquets gardés dans la main */
+    #main-joueur .carte.groupee, #main-joueur .eventail .carte.groupee {
+      border: 2px solid #e53935; box-shadow: 0 0 0 2px #e53935, 0 14px 16px rgba(0,0,0,0.38);
+    }
+    #main-joueur .carte.fin-paquet { margin-right: 16px; }
+    #main-joueur .eventail .carte.fin-paquet { margin-right: 0; }
+  </style>
+</head>
+<body>
+  <h1>🃏 Jeu de Rami</h1>
+
+  <div id="zone-connexion">
+    <input id="pseudo" placeholder="Ton pseudo" />
+    <input id="salon" placeholder="Nom du salon" value="salon-test" />
+    <button onclick="rejoindre()">Rejoindre le salon</button>
+  </div>
+
+  <div id="zone-lobby">
+    <h3>Joueurs connectés :</h3>
+    <ul id="joueurs"></ul>
+    <button id="btn-demarrer" onclick="demarrerPartie()" style="display:none;">Démarrer la partie</button>
+  </div>
+
+  <div id="zone-jeu">
+    <div id="barre-statut">
+      <p id="info-tour"></p>
+      <p id="statut-ouverture"></p>
+    </div>
+
+    <div id="rangee-joueurs"></div>
+
+    <div id="scene-3d">
+    <div id="table-centre">
+      <div id="zone-pioche-defausse">
+        <div class="pile-conteneur">
+          <div id="paquet-visuel" class="paquet" title="Cliquer pour piocher dans le paquet"></div>
+          <div class="pile-label">Paquet (<span id="nb-pioche"></span>)</div>
+        </div>
+        <div class="pile-conteneur">
+          <div id="defausse">
+            <div class="carte non-cliquable emplacement-vide"><span class="centre" style="font-size:11px; opacity:0.6;">vide</span></div>
+          </div>
+          <div class="pile-label">Défausse <span style="opacity:0.7; font-weight:normal;">(double-clic)</span></div>
+        </div>
+      </div>
+      <div id="combinaisons"><div id="liste-combinaisons"></div></div>
+    </div>
+    </div>
+
+    <div id="zone-joueur">
+      <p id="alerte-obligation" style="color:#ffd166; font-weight:bold;"></p>
+      <p id="message-erreur"></p>
+      <div id="zone-actions">
+        <span id="zone-ouverture">
+          <button onclick="ajouterGroupe()">Bakowetik</button>
+          <button onclick="ouvrir()">Habyt</button>
+        </span>
+        <button onclick="defausser()" id="btn-defausser">Tayich carta</button>
+        <button onclick="passer()" id="btn-passer" style="display:none; background:#c0392b; color:white;">Passer (garder la carte)</button>
+        <span id="zone-normale" style="display:none;">
+          <button onclick="poserCombinaison()">Poser la sélection</button>
+        </span>
+      </div>
+      <div id="main-joueur"><strong>Kafik :</strong><br/></div>
+    </div>
+  </div>
+
+  <div id="ecran-fin"></div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    const socket = io();
+    let cartesSelectionnees = new Set();
+    let mainActuelle = [];
+    let groupesEnAttente = []; // tableaux d'ids de cartes, pour l'ouverture
+    let etatJoueursConnu = []; // dernière liste connue des joueurs (id + pseudo), pour l'écran de fin
+    let symboles = { coeur: '♥', carreau: '♦', trefle: '♣', pique: '♠' };
+
+    // ----- Règles : compléter un paquet posé sur la table -----
+    const RANGS = { A: 1, AS: 1, '1': 1, V: 11, J: 11, D: 12, Q: 12, R: 13, K: 13 };
+    function rang(carte) {
+      const v = String(carte.valeur).toUpperCase();
+      return RANGS[v] || Number(v);
+    }
+
+    // Un paquet est valide : même valeur avec des signes différents, ou suite du même signe
+    function paquetValide(cartes) {
+      if (cartes.length < 3) return false;
+      const vraies = cartes.filter(c => !c.joker);
+      if (vraies.length === 0) return true;
+
+      // Brelan / carré
+      if (cartes.length <= 4 &&
+          vraies.every(c => rang(c) === rang(vraies[0])) &&
+          new Set(vraies.map(c => c.couleur)).size === vraies.length) return true;
+
+      // Suite du même signe (l'as compte avant le 2 ou après le roi)
+      if (cartes.length > 13 || !vraies.every(c => c.couleur === vraies[0].couleur)) return false;
+      return [1, 14].some(as => {
+        const r = vraies.map(c => rang(c) === 1 ? as : rang(c));
+        return new Set(r).size === r.length && Math.max(...r) - Math.min(...r) < cartes.length;
+      });
+    }
+
+    // Indices des paquets que cette carte peut compléter
+    function paquetsCompletables(carte, combinaisons) {
+      return combinaisons
+        .map((comb, i) => paquetValide([...comb.cartes, carte]) ? i : -1)
+        .filter(i => i >= 0);
+    }
+
+    // Le joueur peut-il finir en complétant les paquets (au plus 1 carte restante à jeter) ?
+    function peutTerminer(main, combinaisons) {
+      const table = combinaisons.map(c => ({ cartes: [...c.cartes] }));
+      let reste = [...main];
+      let avance = true;
+      while (avance) {
+        avance = false;
+        for (const carte of reste) {
+          const [i] = paquetsCompletables(carte, table);
+          if (i !== undefined) {
+            table[i].cartes.push(carte);
+            reste = reste.filter(c => c !== carte);
+            avance = true;
+            break;
+          }
+        }
+      }
+      return reste.length <= 1;
+    }
+
+    let regleAjoutActive = false; // activée par le serveur mis à jour (etat.ajoutPermis)
+    let combinaisonsTable = [];
+    let jeSuisOuvert = false;
+    let jePeuxJouer = false; // mon tour, après la pioche
+
+    // Sélectionner une carte dans Kafik puis toucher un paquet sur la table
+    function ajouterAuPaquet(index) {
+      if (!regleAjoutActive) return;
+      if (!jePeuxJouer) return afficherErreur('Attends ton tour et pioche avant de compléter un paquet.');
+      if (cartesSelectionnees.size !== 1) return afficherErreur('Sélectionne une seule carte, puis touche le paquet.');
+      const carteId = [...cartesSelectionnees][0];
+      const carte = mainActuelle.find(c => c.id === carteId);
+      if (!carte || !paquetsCompletables(carte, combinaisonsTable).includes(index)) {
+        return afficherErreur('Cette carte ne complète pas ce paquet.');
+      }
+      if (!jeSuisOuvert && !peutTerminer(mainActuelle, combinaisonsTable)) {
+        return afficherErreur('Il faut avoir déjà ouvert, ou pouvoir terminer.');
+      }
+      socket.emit('ajouter-carte', { carteId, indexCombinaison: index });
+      cartesSelectionnees.clear();
+    }
+
+    function rejoindre() {
+      const pseudo = document.getElementById('pseudo').value || 'Anonyme';
+      const salonId = document.getElementById('salon').value || 'salon-test';
+      socket.emit('rejoindre-salon', { salonId, pseudo });
+    }
+
+    function demarrerPartie() {
+      socket.emit('demarrer-partie');
+    }
+
+    function piocher(depuisDefausse) {
+      socket.emit('piocher', { depuisDefausse });
+    }
+
+    function defausser() {
+      if (cartesSelectionnees.size !== 1) {
+        afficherErreur('Sélectionne une seule carte à défausser.');
+        return;
+      }
+      const carteId = [...cartesSelectionnees][0];
+      const carte = mainActuelle.find(c => c.id === carteId);
+      if (regleAjoutActive && carte && paquetsCompletables(carte, combinaisonsTable).length > 0) {
+        afficherErreur('Tu ne peux pas jeter cette carte : elle complète un paquet sur la table.');
+        return;
+      }
+      socket.emit('defausser', { carteId });
+      cartesSelectionnees.clear();
+    }
+
+    function passer() {
+      socket.emit('passer');
+    }
+
+    function poserCombinaison() {
+      if (cartesSelectionnees.size < 3) {
+        afficherErreur('Sélectionne au moins 3 cartes pour former une combinaison.');
+        return;
+      }
+      socket.emit('poser-combinaison', { cartesIds: [...cartesSelectionnees] });
+      cartesSelectionnees.clear();
+    }
+
+    function ajouterGroupe() {
+      if (cartesSelectionnees.size < 3) {
+        afficherErreur('Un groupe doit contenir au moins 3 cartes.');
+        return;
+      }
+      groupesEnAttente.push([...cartesSelectionnees]);
+      cartesSelectionnees.clear();
+      afficherMain();
+    }
+
+    // Les paquets restent dans la main, tout à gauche, entourés en rouge
+    function afficherMain() {
+      const mainDiv = document.getElementById('main-joueur');
+      mainDiv.innerHTML = '<strong>Kafik :</strong><br/>';
+      groupesEnAttente.forEach((groupeIds, index) => {
+        groupeIds.forEach((id, i) => {
+          const carte = mainActuelle.find(c => c.id === id);
+          if (!carte) return;
+          const div = rendreCarte(carte, false);
+          div.classList.remove('non-cliquable');
+          div.classList.add('groupee');
+          if (i === groupeIds.length - 1) div.classList.add('fin-paquet');
+          div.title = 'Toucher pour défaire ce paquet';
+          div.onclick = () => { groupesEnAttente.splice(index, 1); afficherMain(); };
+          mainDiv.appendChild(div);
+        });
+      });
+      const idsDansGroupes = new Set(groupesEnAttente.flat());
+      mainActuelle
+        .filter(c => !idsDansGroupes.has(c.id))
+        .forEach(c => mainDiv.appendChild(rendreCarte(c, true)));
+      if (ecranMobile.matches) disposerEventail(mainDiv);
+    }
+
+    const ecranMobile = window.matchMedia('(max-width: 640px)');
+
+    // Place les cartes de la main sur un arc de cercle (version mobile)
+    function disposerEventail(mainDiv) {
+      const cartes = [...mainDiv.querySelectorAll('.carte')];
+      if (cartes.length === 0) return;
+      const eventail = document.createElement('div');
+      eventail.className = 'eventail';
+      cartes.forEach(c => c.remove());
+      mainDiv.appendChild(eventail);
+
+      const largeur = eventail.clientWidth || window.innerWidth - 24;
+      const n = cartes.length;
+      let place = 0;
+      const places = cartes.map(c => {
+        const p = place;
+        place += c.classList.contains('fin-paquet') ? 2.3 : 1;
+        return p;
+      });
+      const derniere = places[n - 1];
+      const ouverture = Math.min(64, 8 * (n - 1)); // angle total en degrés
+      const demi = (ouverture / 2) * Math.PI / 180;
+      const rayon = n > 1 ? Math.min(320, (largeur / 2 - 94 * Math.sin(demi) - 32 * Math.cos(demi)) / Math.sin(demi)) : 0;
+      const chute = rayon * (1 - Math.cos(demi)); // descente des cartes aux extrémités
+      const bas = chute + 32 * Math.sin(demi) + 4;
+
+      cartes.forEach((carte, i) => {
+        const angle = n > 1 ? -ouverture / 2 + places[i] * ouverture / derniere : 0;
+        const rad = angle * Math.PI / 180;
+        carte.style.setProperty('--a', angle + 'deg');
+        carte.style.setProperty('--x', rayon * Math.sin(rad) + 'px');
+        carte.style.setProperty('--y', rayon * (1 - Math.cos(rad)) + 'px');
+        carte.style.setProperty('--bas', bas + 'px');
+        eventail.appendChild(carte); // ajoutée une fois placée, pour éviter une animation à chaque mise à jour
+      });
+      eventail.style.height = (bas + 94 + 24) + 'px';
+    }
+
+    // Redessine la main quand le téléphone est tourné ou la fenêtre redimensionnée
+    window.addEventListener('resize', () => { if (mainActuelle.length) afficherMain(); });
+
+    function ouvrir() {
+      if (groupesEnAttente.length === 0) {
+        afficherErreur('Ajoute au moins un groupe avant d\'ouvrir.');
+        return;
+      }
+      socket.emit('ouvrir', { groupes: groupesEnAttente });
+      afficherMain();
+    }
+
+    function afficherErreur(msg) {
+      document.getElementById('message-erreur').textContent = msg;
+      setTimeout(() => document.getElementById('message-erreur').textContent = '', 3000);
+    }
+
+    function rendreCarte(carte, cliquable) {
+      const div = document.createElement('div');
+      const rouge = carte.couleur === 'coeur' || carte.couleur === 'carreau';
+      div.className = 'carte' + (rouge ? ' rouge' : '') + (carte.joker ? ' joker' : '') + (cliquable ? '' : ' non-cliquable');
+
+      if (carte.joker) {
+        div.innerHTML = `
+          <span class="coin">★</span>
+          <span class="centre">🃏</span>
+          <span class="coin bas">★</span>
+        `;
+      } else {
+        const symbole = symboles[carte.couleur] || '';
+        div.innerHTML = `
+          <span class="coin">${carte.valeur}<br/>${symbole}</span>
+          <span class="centre">${symbole}</span>
+          <span class="coin bas">${carte.valeur}<br/>${symbole}</span>
+        `;
+      }
+
+      if (cliquable) {
+        if (cartesSelectionnees.has(carte.id)) div.classList.add('selectionnee');
+        div.onclick = () => {
+          if (cartesSelectionnees.has(carte.id)) {
+            cartesSelectionnees.delete(carte.id);
+            div.classList.remove('selectionnee');
+          } else {
+            cartesSelectionnees.add(carte.id);
+            div.classList.add('selectionnee');
+          }
+        };
+      }
+      // décalage basé sur l'heure : le flottement continue sans à-coup après une mise à jour
+      div.style.setProperty('--phase', -((performance.now() / 1000 + (Number(carte.id) || 0) * 0.18) % 3.2) + 's');
+      return div;
+    }
+
+    socket.on('salon-mis-a-jour', (salon) => {
+      const liste = document.getElementById('joueurs');
+      liste.innerHTML = '';
+      salon.joueurs.forEach(j => {
+        const li = document.createElement('li');
+        li.textContent = j.pseudo;
+        liste.appendChild(li);
+      });
+      if (salon.joueurs.length >= 2 && !salon.partie) {
+        document.getElementById('btn-demarrer').style.display = 'inline-block';
+      }
+    });
+
+    socket.on('partie-demarree', () => {
+      document.getElementById('zone-connexion').style.display = 'none';
+      document.getElementById('zone-lobby').style.display = 'none';
+      document.getElementById('zone-jeu').style.display = 'block';
+    });
+
+    socket.on('etat-partie', (etat) => {
+      document.getElementById('nb-pioche').textContent = etat.nbCartesPioche;
+      mainActuelle = etat.maMain;
+      etatJoueursConnu = etat.joueurs;
+      regleAjoutActive = !!etat.ajoutPermis;
+      combinaisonsTable = etat.combinaisonsPosees;
+      jeSuisOuvert = etat.estOuvert;
+      jePeuxJouer = etat.tourActuel === socket.id && etat.phase === 'jouer';
+      // une fois ouvert, ou si une carte a quitté la main, le paquet disparaît
+      groupesEnAttente = etat.estOuvert ? [] : groupesEnAttente.filter(g => g.every(id => mainActuelle.some(c => c.id === id)));
+
+      const defausseDiv = document.getElementById('defausse');
+      defausseDiv.innerHTML = '';
+      const derniereCarte = etat.defausse[etat.defausse.length - 1];
+      let peutPiocherDefausseActuellement = false;
+      if (derniereCarte) {
+        const carteDefausse = rendreCarte(derniereCarte, false);
+        defausseDiv.appendChild(carteDefausse);
+      } else {
+        defausseDiv.innerHTML = '<div class="carte non-cliquable emplacement-vide"><span class="centre" style="font-size:11px; opacity:0.6;">vide</span></div>';
+      }
+
+      afficherMain();
+
+      const combDiv = document.getElementById('liste-combinaisons');
+      combDiv.innerHTML = '';
+      etat.combinaisonsPosees.forEach((comb, index) => {
+        const groupe = document.createElement('div');
+        groupe.className = 'groupe-pose';
+        groupe.style.cursor = 'pointer';
+        groupe.onclick = () => ajouterAuPaquet(index);
+        const proprio = document.createElement('div');
+        proprio.className = 'proprio';
+        const poseur = etat.joueurs.find(j => j.id === comb.joueurId);
+        proprio.textContent = poseur ? (poseur.id === socket.id ? 'Toi' : poseur.pseudo) : '';
+        groupe.appendChild(proprio);
+        comb.cartes.forEach(c => groupe.appendChild(rendreCarte(c, false)));
+        combDiv.appendChild(groupe);
+      });
+
+      // Rangée des joueurs : pseudo, nombre de cartes, joueur actif en surbrillance, donneur
+      const rangee = document.getElementById('rangee-joueurs');
+      rangee.innerHTML = '';
+      etat.joueurs.forEach(j => {
+        const puce = document.createElement('div');
+        puce.className = 'joueur-puce' + (j.id === etat.tourActuel ? ' actif' : '') + (j.id === socket.id ? ' moi' : '');
+        const nom = document.createElement('span');
+        nom.textContent = j.pseudo + (j.id === socket.id ? ' (toi)' : '');
+        const badge = document.createElement('span');
+        badge.className = 'badge-cartes';
+        badge.textContent = j.nbCartes + ' 🂠';
+        puce.appendChild(nom);
+        puce.appendChild(badge);
+        if (j.id === etat.donneurId) {
+          const d = document.createElement('span');
+          d.className = 'badge-donneur';
+          d.textContent = 'D';
+          d.title = 'Donneur';
+          puce.appendChild(d);
+        }
+        rangee.appendChild(puce);
+      });
+
+      const infoTour = document.getElementById('info-tour');
+      const estMonTour = etat.tourActuel === socket.id;
+      const joueurActuel = etat.joueurs.find(j => j.id === etat.tourActuel);
+      const nomJoueurActuel = joueurActuel ? joueurActuel.pseudo : '...';
+      const doitSauterPioche = estMonTour && etat.phase === 'jouer' && !etat.aDejaPiocheCeTour;
+      const deuxiemeTourEtMonTour = estMonTour && etat.numeroTour === 2 && etat.phase === 'piocher';
+      infoTour.textContent = estMonTour
+        ? (doitSauterPioche
+            ? (etat.premierTourDeLaPartie
+                ? "C'est le premier tour de la partie : tu ne pioches pas, joue directement avec tes 15 cartes."
+                : "Tu as gardé une carte en trop la dernière fois : tu ne pioches pas ce tour-ci, défausse directement.")
+            : `C'est ton tour (${etat.phase === 'piocher' ? 'pioche une carte' : 'pose ou défausse'})${deuxiemeTourEtMonTour ? ' — au 2e tour, pioche uniquement dans le paquet' : ''}`)
+        : `C'est le tour de ${nomJoueurActuel} — howa ytayich`;
+
+      document.getElementById('barre-statut').classList.toggle('mon-tour', estMonTour);
+
+      const peutPiocherPaquet = estMonTour && etat.phase === 'piocher' && !doitSauterPioche;
+      const peutPiocherDefausse = peutPiocherPaquet && !deuxiemeTourEtMonTour && !!derniereCarte;
+
+      const paquetVisuel = document.getElementById('paquet-visuel');
+      paquetVisuel.classList.toggle('desactive', !peutPiocherPaquet);
+      paquetVisuel.onclick = peutPiocherPaquet ? () => piocher(false) : null;
+
+      const carteDefausseDom = defausseDiv.querySelector('.carte');
+      if (carteDefausseDom) {
+        carteDefausseDom.classList.toggle('peut-piocher', peutPiocherDefausse);
+        carteDefausseDom.title = peutPiocherDefausse ? 'Double-clique pour piocher cette carte' : '';
+        carteDefausseDom.ondblclick = peutPiocherDefausse ? () => piocher(true) : null;
+      }
+
+      const statutOuverture = document.getElementById('statut-ouverture');
+      if (etat.estOuvert) {
+        statutOuverture.textContent = '✅ Tu as ouvert : tu peux poser des combinaisons.';
+        document.getElementById('zone-ouverture').style.display = 'none';
+        document.getElementById('zone-normale').style.display = 'inline';
+      } else {
+        statutOuverture.textContent = "🔒 Pas encore ouvert : il faut 51 points avec au moins une tierce franche.";
+        document.getElementById('zone-ouverture').style.display = 'inline';
+        document.getElementById('zone-normale').style.display = 'none';
+      }
+
+      const alerteObligation = document.getElementById('alerte-obligation');
+      const btnDefausser = document.getElementById('btn-defausser');
+      const btnPasser = document.getElementById('btn-passer');
+      if (etat.doitOuvrirCeTour && !etat.estOuvert) {
+        alerteObligation.textContent = "⚠️ Tu as pioché dans la défausse sans ouvrir : ouvre maintenant, ou clique 'Passer' pour garder la carte (tu joueras sans piocher au tour suivant).";
+        btnDefausser.disabled = true;
+        btnPasser.style.display = 'inline-block';
+      } else {
+        alerteObligation.textContent = '';
+        btnDefausser.disabled = false;
+        btnPasser.style.display = 'none';
+      }
+    });
+
+    function echapper(texte) {
+      const d = document.createElement('div');
+      d.textContent = texte;
+      return d.innerHTML;
+    }
+
+    function genererConfettis(conteneur, nombre) {
+      const couleurs = ['#ffd166', '#f0ad4e', '#ff6b6b', '#4ecdc4', '#c8e070', '#ffffff'];
+      for (let i = 0; i < nombre; i++) {
+        const morceau = document.createElement('div');
+        morceau.className = 'confetti';
+        morceau.style.left = Math.random() * 100 + '%';
+        morceau.style.background = couleurs[Math.floor(Math.random() * couleurs.length)];
+        morceau.style.animationDuration = (2 + Math.random() * 2) + 's';
+        morceau.style.animationDelay = (Math.random() * 1.2) + 's';
+        conteneur.appendChild(morceau);
+      }
+    }
+
+    socket.on('partie-terminee', ({ gagnantId }) => {
+      const ecran = document.getElementById('ecran-fin');
+      const gagnantPseudo = (etatJoueursConnu.find(j => j.id === gagnantId) || {}).pseudo || 'Un joueur';
+      const jaiGagne = gagnantId === socket.id;
+
+      if (jaiGagne) {
+        ecran.innerHTML = `
+          <div class="poster poster-vainqueur">
+            <h2>🏆 VAINQUEUR</h2>
+            <p class="sous-titre">Tu as posé toutes tes cartes en premier !</p>
+            <button onclick="document.getElementById('ecran-fin').classList.remove('actif')">Fermer</button>
+          </div>
+        `;
+        genererConfettis(ecran, 60);
+      } else {
+        ecran.innerHTML = `
+          <div class="poster poster-perdant">
+            <h2>💀 GAME OVER</h2>
+            <p class="sous-titre">${echapper(gagnantPseudo)} a gagné cette manche.</p>
+            <button onclick="document.getElementById('ecran-fin').classList.remove('actif')">Fermer</button>
+          </div>
+        `;
+      }
+      ecran.classList.add('actif');
+    });
+
+    socket.on('erreur', (msg) => afficherErreur(msg));
+  </script>
+</body>
+</html>
