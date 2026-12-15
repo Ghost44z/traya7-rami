@@ -2,7 +2,7 @@ const express = require('express');
 const http = require('http');
 const { Server } = require('socket.io');
 const path = require('path');
-const { creerPartie, estCombinaisonValide, verifierOuverture } = require('./jeu');
+const { creerPartie, estCombinaisonValide, verifierOuverture, paquetsCompletables, peutTerminer, defausseInterdite } = require('./jeu');
 
 const app = express();
 const server = http.createServer(app);
@@ -34,7 +34,8 @@ function envoyerEtatSalon(salonId) {
       doitOuvrirCeTour: !!salon.partie?.doitOuvrirCeTour,
       premierTourDeLaPartie: !!salon.partie?.premierTourDeLaPartie,
       numeroTour: salon.partie?.numeroTour ?? 1,
-      aDejaPiocheCeTour: !!salon.partie?.aDejaPiocheCeTour
+      aDejaPiocheCeTour: !!salon.partie?.aDejaPiocheCeTour,
+      ajoutPermis: true
     };
     io.to(joueur.id).emit('etat-partie', etatPourLui);
   }
@@ -56,6 +57,17 @@ function passerAuJoueurSuivant(salon) {
     delete partie.doitSauterPiocheProchainement[prochainId];
   } else {
     partie.phase = 'piocher';
+  }
+}
+
+/**
+ * Termine la partie si le joueur n'a plus aucune carte
+ */
+function verifierVictoire(salonId, joueurId) {
+  const partie = rooms[salonId].partie;
+  if (partie.mains[joueurId].length === 0) {
+    partie.phase = 'termine';
+    io.to(salonId).emit('partie-terminee', { gagnantId: joueurId });
   }
 }
 
@@ -174,6 +186,7 @@ io.on('connection', (socket) => {
     partie.joueursOuverts[socket.id] = true;
     partie.doitOuvrirCeTour = false;
 
+    verifierVictoire(salonId, socket.id);
     envoyerEtatSalon(salonId);
   });
 
@@ -202,6 +215,39 @@ io.on('connection', (socket) => {
     partie.mains[socket.id] = main.filter(c => !cartesIds.includes(c.id));
     partie.combinaisonsPosees.push({ joueurId: socket.id, cartes });
 
+    verifierVictoire(salonId, socket.id);
+    envoyerEtatSalon(salonId);
+  });
+
+  socket.on('ajouter-carte', ({ carteId, indexCombinaison }) => {
+    const salonId = socket.data.salonId;
+    const salon = rooms[salonId];
+    if (!salon?.partie) return;
+
+    const partie = salon.partie;
+    const joueurActuelId = salon.joueurs[partie.tourActuel]?.id;
+    if (socket.id !== joueurActuelId || partie.phase !== 'jouer') {
+      socket.emit('erreur', 'Attends ton tour et pioche avant de compléter un paquet.');
+      return;
+    }
+
+    const main = partie.mains[socket.id];
+    const carte = main.find(c => c.id === carteId);
+    if (!carte || !paquetsCompletables(carte, partie.combinaisonsPosees).includes(indexCombinaison)) {
+      socket.emit('erreur', 'Cette carte ne complète pas ce paquet.');
+      return;
+    }
+
+    if (!partie.joueursOuverts[socket.id] && !peutTerminer(main, partie.combinaisonsPosees)) {
+      socket.emit('erreur', 'Il faut avoir déjà ouvert, ou pouvoir terminer.');
+      return;
+    }
+
+    partie.mains[socket.id] = main.filter(c => c.id !== carteId);
+    partie.combinaisonsPosees[indexCombinaison].cartes.push(carte);
+    partie.doitOuvrirCeTour = false;
+
+    verifierVictoire(salonId, socket.id);
     envoyerEtatSalon(salonId);
   });
 
@@ -225,6 +271,11 @@ io.on('connection', (socket) => {
     const main = partie.mains[socket.id];
     const index = main.findIndex(c => c.id === carteId);
     if (index === -1) return;
+
+    if (defausseInterdite(main[index], main, partie.combinaisonsPosees, !!partie.joueursOuverts[socket.id])) {
+      socket.emit('erreur', 'Tu ne peux pas jeter cette carte : elle complète un paquet sur la table.');
+      return;
+    }
 
     const [carte] = main.splice(index, 1);
     partie.defausse.push(carte);

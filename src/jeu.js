@@ -189,7 +189,51 @@ function verifierOuverture(groupes) {
   return { valide: true, total };
 }
 
+/**
+ * Indices des paquets posés que cette carte peut compléter
+ */
+function paquetsCompletables(carte, combinaisons) {
+  return combinaisons
+    .map((comb, i) => estCombinaisonValide([...comb.cartes, carte]) ? i : -1)
+    .filter(i => i >= 0);
+}
+
+/**
+ * Le joueur peut-il terminer en complétant les paquets (au plus 1 carte restante à jeter) ?
+ */
+function peutTerminer(main, combinaisons) {
+  const table = combinaisons.map(c => ({ cartes: [...c.cartes] }));
+  let reste = [...main];
+  let avance = true;
+  while (avance) {
+    avance = false;
+    for (const carte of reste) {
+      const [i] = paquetsCompletables(carte, table);
+      if (i !== undefined) {
+        table[i].cartes.push(carte);
+        reste = reste.filter(c => c !== carte);
+        avance = true;
+        break;
+      }
+    }
+  }
+  return reste.length <= 1;
+}
+
+/**
+ * On ne peut pas jeter une carte qui complète un paquet, même sans avoir ouvert.
+ * Seule exception, pour ne jamais bloquer la partie : toutes les cartes complètent
+ * un paquet mais le joueur n'a le droit d'en poser aucune.
+ */
+function defausseInterdite(carte, main, combinaisons, estOuvert) {
+  const complete = c => paquetsCompletables(c, combinaisons).length > 0;
+  return complete(carte) && (estOuvert || main.some(c => !complete(c)) || peutTerminer(main, combinaisons));
+}
+
 module.exports = {
+  paquetsCompletables,
+  peutTerminer,
+  defausseInterdite,
   creerPaquet,
   melanger,
   couperPaquet,
